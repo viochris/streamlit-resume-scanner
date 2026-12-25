@@ -1,3 +1,4 @@
+import re
 import streamlit as st
 import pandas as pd
 import PyPDF2
@@ -14,6 +15,28 @@ init_state()
 # Load the SBERT model. This function is cached (@st.cache_resource) so the model 
 # only loads once, ensuring the app runs fast after the first launch.
 model = load_model()
+
+def embed_long_text(text):
+    words = text.split()
+    chunks = [" ".join(words[i:i + 80]) for i in range(0, len(words), 80)]
+    return model.encode(chunks).mean(axis=0)
+
+def is_in_cv(word, cv):
+    # ubah kata yang dicari jadi huruf kecil
+    word = word.lower()
+
+    if word.endswith("s"):
+        # kalau yang dicari "skills": cari "skills"
+        forms = [word]
+        # cari juga "skill", asal katanya lebih dari 3 huruf
+        if len(word) > 3:
+            forms.append(word[:-1])
+    else:
+        # kalau yang dicari "skill": cari "skill" dan "skills"
+        forms = [word, word + "s"]
+
+    # True kalau salah satu bentuk ada di CV sebagai kata utuh
+    return any(re.search(rf"(?<!\w){re.escape(f)}(?!\w)", cv) for f in forms)
 
 # --- PAGE CONFIGURATION ---
 # Set up the browser tab properties and layout
@@ -47,7 +70,7 @@ with st.sidebar:
     st.info(
         """**Powered by:**  
         - ⚡ `TF-IDF Vectorizer` (Scikit-Learn)  
-        - 🧠 `MiniLM-L6-v2` (SBERT)"""
+        - 🧠 `paraphrase-multilingual-MiniLM-L12-v2` (SBERT)"""
     )
 
     st.divider()
@@ -71,7 +94,7 @@ with st.sidebar:
         * **Score:** 0% to 100% match rate. Aim for **>50%** for a decent chance.
         * **Missing Keywords:** Expands to show words found in the Job Description but *not* in your CV.
         * **Critical Skills Check:**
-            * The system automatically identifies the **Top 5 Critical Keywords** (based on how often they appear in the Job Ddescription).
+            * The system automatically identifies the **Top 5 Critical Keywords** (based on how often they appear in the Job description).
             * **Action:** Ensure your CV contains these specific words to pass the strict ATS filters.
         """)
 
@@ -85,7 +108,7 @@ with st.sidebar:
         * **A:** This is normal! Strict Mode punishes you for using synonyms (e.g., "Coder" vs "Programmer"). Flexible Mode understands they are the same and gives you points for context.
 
         **Q: Why is my Flexible Score (AI) lower than my Strict Score?**
-        * **A:** This happens because Strict Mode (TF-IDF) counts keywords blindly. For example, if you write *"I do **not** have experience in **Python**"*, Strict Mode still gives you points for the word "**Python**". Flexible Mode (AI) understands the word "**not**" and context, realizing you lack that skill, resulting in a lower (but more accurate) score.
+        * **A:** Strict Mode only counts shared keywords, while Flexible Mode compares the overall meaning of both texts, so the two scores can differ. Neither mode reliably understands negation such as *"I do **not** have experience in Python"*.
         
         **Q: Both modes show different results. How should I interpret this for my application?**
         * **A:** To maximize your chances, you should optimize for both types of Applicant Tracking Systems (ATS):
@@ -191,6 +214,13 @@ if uploaded_cv and job_description:
                 # Extraction Loop: Iterate through all pages and append text to session state
                 for page in all_pages:
                     st.session_state.cv_text += page.extract_text() + "\n\n"
+
+                if not st.session_state.cv_text.strip():
+                    st.session_state.cv_text = ""      # kosongkan hasil baca
+                    st.session_state.info = None       # hapus info jumlah halaman
+                    st.error("⚠️ No text could be read from this PDF. It may be a scanned image.")
+                    st.stop()                          # berhenti di sini
+            
             else:
                 # Handle cases where PDF is valid but empty
                 st.warning("⚠️ Error: The uploaded PDF appears to be empty or unreadable.")
@@ -286,7 +316,7 @@ if st.session_state.cv_text and job_description \
         similarity_scores = cosine_similarity(cv_vectors, desc_vectors)[0][0]
         
         # Display the result
-        st.metric("ATS Match Score (TF-IDF)", value = similarity_scores)
+        st.metric("ATS Match Score (TF-IDF)", value = f"{similarity_scores:.2%}")
 
         # 4. PASS/FAIL THRESHOLD LOGIC
         if similarity_scores > 0.5:
@@ -323,8 +353,8 @@ elif st.session_state.cv_text and job_description \
     try:
         # 1. SEMANTIC EMBEDDING (AI ENGINE)
         # Convert text into vector embeddings to understand context/meaning
-        desc_embeds = model.encode(job_description)
-        cv_embeds = model.encode(st.session_state.cv_text)
+        desc_embeds = embed_long_text(job_description)
+        cv_embeds = embed_long_text(st.session_state.cv_text)
 
         # Display file processing info if available
         if st.session_state.info:
@@ -336,7 +366,7 @@ elif st.session_state.cv_text and job_description \
         similarity_scores = util.cos_sim(cv_embeds, desc_embeds).item()
         
         # Display the AI Score
-        st.metric("AI Relevance Score (Context)", value = similarity_scores)
+        st.metric("AI Relevance Score (Context)", value = f"{similarity_scores:.2%}")
 
         # 3. INTERPRET SCORE
         if similarity_scores > 0.5:
@@ -371,7 +401,8 @@ elif st.session_state.cv_text and job_description \
         st.error(answer)
 
 if st.session_state.cv_text and job_description \
-    and st.session_state.info:
+    and st.session_state.info \
+    and TfidfVectorizer(stop_words='english').build_analyzer()(job_description):
 
     # 1. HYBRID ANALYSIS (TF-IDF FOR KEYWORDS)
     # We run TF-IDF to find specific missing keywords.
@@ -430,7 +461,8 @@ if st.session_state.cv_text and job_description \
     if main_requirements:
         # # Verify availability by checking substrings in the raw CV text.
         # # This is required to support Custom Keywords and handle punctuation correctly.
-        critical_missing = [word for word in main_requirements if word.lower() not in st.session_state.cv_text.lower()]
+        cv_lower = st.session_state.cv_text.lower()
+        critical_missing = [word for word in main_requirements if not is_in_cv(word, cv_lower)]
 
         if len(critical_missing) > 0 :
             # WARNING: User is missing high-priority skills
