@@ -224,6 +224,7 @@ if uploaded_cv and job_description:
             all_pages = reader.pages
             total_pages = len(all_pages)
 
+            # len() is always non-negative, so checking == 0 is sufficient to catch empty PDFs.
             if total_pages == 0:
                 st.warning("⚠️ Error: The uploaded PDF appears to be empty or unreadable.")
                 st.stop()
