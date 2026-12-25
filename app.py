@@ -257,7 +257,7 @@ if uploaded_cv and job_description:
             error_msg = str(e).lower()
 
             # Map common PyPDF2 exceptions to actionable user-facing messages.
-            if "password" in error_msg or "encrypted" in error_msg or "decrypt" in error_msg:
+            if "password" in error_msg or "encrypted" in error_msg or "not been decrypted" in error_msg:
                 answer = (
                     "🔒 **Encrypted PDF Detected**\n\n"
                     "This file is password protected. Please upload an **unlocked (decrypted)** "
