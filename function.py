@@ -1,8 +1,6 @@
 import streamlit as st
-from collections import Counter
 from sentence_transformers import SentenceTransformer
-import nltk, re
-from nltk.corpus import stopwords
+import re
 
 def init_state():
     """
@@ -60,15 +58,6 @@ def load_model():
     ensures that the necessary data is downloaded exactly once at startup, 
     preventing redundant checks during app usage.
     """
-    # --- NLTK ONE-TIME SETUP ---
-    # Check if 'stopwords' data is already available locally.
-    # If not found (LookupError), download it immediately.
-    # We place this inside @st.cache_resource so it runs only once per session,
-    # preventing repetitive download checks on every interaction.
-    try:
-        nltk.data.find('corpora/stopwords')
-    except LookupError:
-        nltk.download('stopwords')
 
     # Using 'paraphrase-multilingual-MiniLM-L12-v2' for good performance across languages
     return SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2')
